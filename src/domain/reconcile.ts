@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { canonical, DomainConflict, normalizeTitle } from './reducer.js';
-import type { Operation, ProjectOverview, ProjectState, ProjectStateDelta, TaskNode } from './schema.js';
+import { metadataSchema, type Operation, type ProjectOverview, type ProjectState, type ProjectStateDelta, type TaskNode } from './schema.js';
 
 const stableId = (kind: string, projectId: string, key: unknown) => `${kind}-${createHash('sha256').update(canonical([projectId, key])).digest('hex').slice(0, 28)}`;
 export function overviewDeltaBase(overview: ProjectOverview): ProjectStateDelta {
@@ -50,14 +50,21 @@ export function planReconcile(state: ProjectState, overview: ProjectOverview): P
     const { id, existing } = resolved.get(index)!;
     const parentId = observation.parentId === undefined ? undefined : observation.parentId === null ? null : mapId(observation.parentId);
     const dependencies = observation.dependencies?.map(mapId);
+    const metadata = observation.metadata?.relatedNodeIds
+      ? { ...observation.metadata, relatedNodeIds: observation.metadata.relatedNodeIds.map(mapId) }
+      : observation.metadata;
+    // Resolved IDs can be longer than the aliases. Don't persist an oversized
+    // proposal that cannot be approved or returned by the MCP output schema.
+    if (metadata?.relatedNodeIds && !metadataSchema.safeParse(metadata).success) {
+      throw new DomainConflict('state_limit', 'Resolved task links exceed the metadata size limit');
+    }
     if (!existing) {
-      operations.push({ type: 'ADD_NODE', node: { ...observation, id, parentId, dependencies,
-        status: observation.status } });
+      operations.push({ type: 'ADD_NODE', node: { ...observation, id, parentId, dependencies, metadata } });
     } else {
       const changes: Extract<Operation, { type: 'UPDATE_NODE' }>['changes'] = {};
       if (observation.title !== existing.title) changes.title = observation.title;
       if (observation.summary !== undefined && observation.summary !== existing.summary) changes.summary = observation.summary;
-      if (observation.metadata !== undefined && canonical({ ...existing.metadata, ...observation.metadata }) !== canonical(existing.metadata)) changes.metadata = observation.metadata;
+      if (metadata !== undefined && canonical({ ...existing.metadata, ...metadata }) !== canonical(existing.metadata)) changes.metadata = metadata;
       if (Object.keys(changes).length) operations.push({ type: 'UPDATE_NODE', nodeId: id, changes });
       if (parentId !== undefined && parentId !== existing.parentId) operations.push({ type: 'MOVE_NODE', nodeId: id, parentId });
       if (dependencies) {

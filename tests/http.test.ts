@@ -93,6 +93,24 @@ describe('authenticated HTTP boundary', () => {
     expect((await request(`/api/projects/${a.state.projectId}`, undefined, auth.issue('project', a.state.projectId, -1))).status).toBe(401);
     expect((await request(`/api/projects/${a.state.projectId}`, undefined, auth.issue('oauth'))).status).toBe(401);
   });
+  it('restores only an existing project with owner authentication and no change to its history', async () => {
+    const a = await bind('one'), b = await bind('two');
+    const projectId = a.state.projectId;
+    const path = `/api/projects/${projectId}/session`;
+    const history = store.history(a.binding.ownerId, projectId);
+    expect((await request(path, { projectId }, '')).status).toBe(401);
+    expect((await request(path, { projectId }, a.projectToken)).status).toBe(403);
+    expect((await request(path, { projectId: b.state.projectId })).status).toBe(400);
+    expect((await request('/api/projects/missing/session', { projectId: 'missing' })).status).toBe(404);
+    const restored = await request(path, { projectId });
+    expect(restored.status).toBe(200);
+    const session = await restored.json();
+    expect(session.state).toEqual(a.state);
+    expect(session.apiBaseUrl).toBe(config.publicUrl);
+    expect(auth.verify(session.projectToken, 'api')).toMatchObject({ kind: 'project', projectId });
+    expect((await request(`/api/projects/${b.state.projectId}`, undefined, session.projectToken)).status).toBe(403);
+    expect(store.history(a.binding.ownerId, projectId)).toEqual(history);
+  });
   it('rejects cross-origin writes, mismatched IDs, malformed JSON and wrong media types', async () => {
     const { state } = await bind();
     expect((await request(`/api/projects/${state.projectId}/deltas`, delta('another', 0, []))).status).toBe(400);

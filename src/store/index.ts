@@ -37,6 +37,7 @@ export class ProjectStore {
         payload_hash TEXT NOT NULL, result_json TEXT NOT NULL, PRIMARY KEY(project_id, idempotency_key));
       CREATE TABLE IF NOT EXISTS conflicts (id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(project_id), fingerprint TEXT NOT NULL,
         status TEXT NOT NULL, data_json TEXT NOT NULL, request_key TEXT NOT NULL, payload_hash TEXT NOT NULL, UNIQUE(project_id, fingerprint));
+      CREATE INDEX IF NOT EXISTS conflicts_request ON conflicts(project_id, request_key);
       CREATE TABLE IF NOT EXISTS rollback_guards (project_id TEXT NOT NULL REFERENCES projects(project_id), entity_type TEXT NOT NULL,
         entity_id TEXT NOT NULL, semantic_key TEXT NOT NULL, PRIMARY KEY(project_id, entity_type, entity_id));`);
   }
@@ -83,6 +84,18 @@ export class ProjectStore {
     });
   }
   get(ownerId: string, projectId: string): ProjectState { return this.read(ownerId, projectId); }
+  // Permission checks and unchanged polls should never materialize state_json.
+  version(ownerId: string, projectId: string): number {
+    const row = this.db.prepare('SELECT version FROM projects WHERE project_id = ? AND owner_id = ?').get(projectId, ownerId);
+    if (!row) throw new StoreError(404, 'not_found', 'Project not found');
+    return row.version as number;
+  }
+  stateView(ownerId: string, projectId: string, ifVersion?: number) {
+    if (ifVersion !== undefined && this.version(ownerId, projectId) === ifVersion) {
+      return { unchanged: true, projectId, version: ifVersion };
+    }
+    return { state: this.read(ownerId, projectId) };
+  }
   private commitState(state: ProjectState, reason: string): void {
     this.db.prepare('UPDATE projects SET version = ?, state_json = ? WHERE project_id = ?').run(state.version, JSON.stringify(state), state.projectId);
     this.db.prepare('INSERT INTO history VALUES (?, ?, ?, ?, ?)').run(state.projectId, state.version, JSON.stringify(state), reason, now());
@@ -94,16 +107,20 @@ export class ProjectStore {
       id: randomUUID(), projectId: state.projectId, kind, message, delta, createdAt: now(), status: 'pending',
     };
     if (!existing) this.db.prepare('INSERT INTO conflicts VALUES (?, ?, ?, ?, ?, ?, ?)').run(conflict.id, conflict.projectId, fingerprint, conflict.status, JSON.stringify(conflict), delta.idempotencyKey, payloadHash);
-    return { outcome: 'pending', state, conflict };
+    return { outcome: conflict.status === 'pending' ? 'pending' : 'duplicate', state, conflict };
   }
   private replay(state: ProjectState, delta: ProjectStateDelta, payloadHash: string): MutationResult | undefined {
     const row = this.db.prepare('SELECT payload_hash FROM receipts WHERE project_id = ? AND idempotency_key = ?').get(state.projectId, delta.idempotencyKey) as Row | undefined;
-    if (!row) {
-      const prior = this.db.prepare('SELECT payload_hash FROM conflicts WHERE project_id = ? AND request_key = ? ORDER BY rowid LIMIT 1').get(state.projectId, delta.idempotencyKey) as Row | undefined;
-      if (prior && prior.payload_hash !== payloadHash) return this.pending(state, delta, 'idempotency_conflict', 'Idempotency key was already used with a different payload', payloadHash);
-      return undefined;
+    if (row?.payload_hash === payloadHash) return { outcome: 'duplicate', state };
+    // Approval has its own receipt. Replay the original request's review before
+    // checking versions, even when intervening edits have changed the project.
+    const prior = this.db.prepare(`SELECT payload_hash, data_json FROM conflicts WHERE project_id = ? AND request_key = ?
+      ORDER BY (payload_hash = ?) DESC, rowid LIMIT 1`).get(state.projectId, delta.idempotencyKey, payloadHash) as Row | undefined;
+    if (prior?.payload_hash === payloadHash) {
+      const conflict: Conflict = JSON.parse(prior.data_json as string);
+      return { outcome: conflict.status === 'pending' ? 'pending' : 'duplicate', state, conflict };
     }
-    return row.payload_hash === payloadHash ? { outcome: 'duplicate', state } : this.pending(state, delta, 'idempotency_conflict', 'Idempotency key was already used with a different payload', payloadHash);
+    if (row || prior) return this.pending(state, delta, 'idempotency_conflict', 'Idempotency key was already used with a different payload', payloadHash);
   }
   private applyInside(state: ProjectState, delta: ProjectStateDelta, payloadHash: string, reviewing = false): MutationResult {
     // The stored review status is the idempotency guard for approvals. Historical
@@ -164,9 +181,32 @@ export class ProjectStore {
       projectId, version: row.version as number, state: JSON.parse(row.state_json as string), reason: row.reason as string, createdAt: row.created_at as string,
     }));
   }
+  historyIndex(ownerId: string, projectId: string): Pick<HistoryEntry, 'version' | 'reason' | 'createdAt'>[] {
+    this.version(ownerId, projectId);
+    return (this.db.prepare('SELECT version, reason, created_at FROM history WHERE project_id = ? ORDER BY version DESC').all(projectId) as Row[]).map(row => ({
+      version: row.version as number, reason: row.reason as string, createdAt: row.created_at as string,
+    }));
+  }
   conflicts(ownerId: string, projectId: string): Conflict[] {
-    this.read(ownerId, projectId);
+    this.version(ownerId, projectId);
     return (this.db.prepare('SELECT data_json FROM conflicts WHERE project_id = ? ORDER BY rowid DESC').all(projectId) as Row[]).map(row => JSON.parse(row.data_json as string));
+  }
+  conflictView(ownerId: string, projectId: string, ifRevision?: string) {
+    if (ifRevision === undefined) return { conflicts: this.conflicts(ownerId, projectId) };
+    // Proposals are immutable except for the transition from pending to a
+    // review decision. Neither insertion nor rejection advances the map.
+    const revisionOf = (rows: Pick<Conflict, 'id' | 'status'>[]) => hash([projectId, rows.map(row => [row.id, row.status])]);
+    if (ifRevision !== 'initial') {
+      this.version(ownerId, projectId);
+      const rows = this.db.prepare('SELECT id, status FROM conflicts WHERE project_id = ? ORDER BY rowid DESC')
+        .all(projectId) as Pick<Conflict, 'id' | 'status'>[];
+      const revision = revisionOf(rows);
+      if (ifRevision === revision) return { unchanged: true, projectId, revision };
+    }
+    const conflicts = this.conflicts(ownerId, projectId);
+    // Another service can write between the two reads. Always tag the rows
+    // actually returned, not the earlier conditional check.
+    return { conflicts, revision: revisionOf(conflicts) };
   }
   review(ownerId: string, projectId: string, conflictId: string, action: 'approve' | 'reject', expectedVersion: number): MutationResult {
     if (!['approve', 'reject'].includes(action) || !Number.isInteger(expectedVersion) || expectedVersion < 0) throw new StoreError(400, 'invalid_review', 'Invalid review request');

@@ -15,7 +15,7 @@ for (const empty of [true, false]) {
     }, state);
     await page.route('https://map.test/**', route => route.fulfill({
       contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization' },
-      body: JSON.stringify(route.request().url().endsWith('/history') ? { history: [] } : route.request().url().endsWith('/conflicts') ? { conflicts: [] } : { state }),
+      body: JSON.stringify(new URL(route.request().url()).pathname.endsWith('/history') ? { history: [] } : new URL(route.request().url()).pathname.endsWith('/conflicts') ? { conflicts: [] } : { state }),
     }));
     await page.route('**/opaque-harness', route => route.fulfill({ contentType: 'text/html', body: '<iframe title="map" sandbox="allow-scripts" style="width:900px;height:900px"></iframe>' }));
     await page.goto('/opaque-harness');

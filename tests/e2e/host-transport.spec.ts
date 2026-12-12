@@ -42,9 +42,16 @@ for (const bridge of ['legacy', 'standard'] as const) {
     await page.locator('iframe').evaluate((frame, html) => { (frame as HTMLIFrameElement).srcdoc = html; }, readFileSync('dist/ui/index.html', 'utf8'));
     const map = page.frameLocator('iframe');
     await expect(map.getByRole('alert')).toContainText('模拟连接中断');
+    await expect(map.getByRole('button', { name: '重试连接' })).toBeVisible();
     await expect(map.getByText('已载入最新项目地图。')).toHaveCount(0);
-    await map.getByRole('button', { name: '重试连接' }).click();
+    await map.locator('body').evaluate(() => window.dispatchEvent(new Event('focus')));
     await expect(map.getByText('v1', { exact: true })).toBeVisible();
+    await expect(map.getByRole('alert')).toHaveCount(0);
+    await map.getByRole('button', { name: '连接设置' }).click();
+    await expect(map.getByRole('heading', { name: '连接诊断' })).toBeVisible();
+    await expect(map.getByText('宿主工具', { exact: true })).toBeVisible();
+    await expect(map.locator('input[type=password]')).toHaveCount(0);
+    await map.getByRole('button', { name: '连接设置' }).click();
     await expect(map.getByRole('treeitem', { name: /服务器已有任务/ })).toBeVisible();
     await map.getByRole('button', { name: '＋ 记想法' }).click();
     await map.getByLabel('一句话想法').fill('宿主桥接保存的想法');
@@ -88,7 +95,7 @@ test('opaque map recovers a hanging host through scoped HTTPS GETs without stack
     if (outgoing.method() === 'OPTIONS') { await route.fulfill({ status: 204, headers: cors }); return; }
     expect(outgoing.method()).toBe('GET');
     const url = new URL(outgoing.url());
-    expect(url.search).toBe('');
+    expect(url.search).toMatch(/^(?:\?(?:ifVersion=\d+|ifRevision=(?:initial|[a-f0-9]{64})|view=index))?$/);
     expect(outgoing.headers().cookie).toBeUndefined();
     const credential = outgoing.headers().authorization;
     expect(credential).toBe(`Bearer ${projectToken}`);
@@ -97,7 +104,7 @@ test('opaque map recovers a hanging host through scoped HTTPS GETs without stack
     expect(principal.projectId).toBe(stale.projectId);
     expect(url.pathname.startsWith(`/api/projects/${principal.projectId}`)).toBe(true);
     reads.push(url.pathname);
-    const upstream = await request.get(`${baseURL}${url.pathname}`, { headers: { Authorization: `Bearer ${bound.projectToken}` } });
+    const upstream = await request.get(`${baseURL}${url.pathname}${url.search}`, { headers: { Authorization: `Bearer ${bound.projectToken}` } });
     await route.fulfill({ status: upstream.status(), contentType: 'application/json', headers: cors, body: await upstream.text() });
   });
   await page.addInitScript(({ stale, projectToken, publicOrigin }) => {

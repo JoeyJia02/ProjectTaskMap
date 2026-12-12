@@ -3,6 +3,8 @@ import { observeContentSize } from './resize';
 import type { HostAdapter, HostContext, ProjectState, Delta } from './types';
 
 interface OpenAiHost {
+  widgetState?: unknown;
+  setWidgetState?: (value: Record<string, unknown>) => void | Promise<void>;
   toolOutput?: unknown;
   toolResponseMetadata?: Record<string, unknown>;
   sendFollowUpMessage?: (options: { prompt: string }) => Promise<unknown>;
@@ -48,24 +50,45 @@ export function createHostAdapter(): HostAdapter {
       throw new Error('宿主尚未提供地图工具连接，请重新打开地图。');
     },
     async connect(onContext) {
+      if (closed || listener || app) return;
       const legacy = window.openai;
-      if (legacy && (parseToolResult(legacy.toolOutput, legacy.toolResponseMetadata).state || typeof legacy.sendFollowUpMessage === 'function')) {
-        onContext(parseToolResult(legacy.toolOutput, legacy.toolResponseMetadata));
+      const initial = parseToolResult(legacy?.toolOutput, legacy?.toolResponseMetadata);
+      // The injected bridge can provide callTool before its first tool result.
+      // Subscribe immediately and don't start a competing ui/initialize handshake.
+      if (initial.state || typeof legacy?.callTool === 'function' || typeof legacy?.sendFollowUpMessage === 'function') {
+        let last: HostContext | undefined;
+        let hadTools = false;
+        const deliver = (context: HostContext) => {
+          if (closed || !Object.keys(context).length) return;
+          const hasTools = typeof window.openai?.callTool === 'function';
+          // Unrelated global events often repeat the same snapshot. A new
+          // object or late tool access can still make this version usable.
+          if (last && hadTools === hasTools && last.state === context.state && last.bindingKey === context.bindingKey
+            && last.projectToken === context.projectToken && last.apiBaseUrl === context.apiBaseUrl
+            && last.pendingDelta === context.pendingDelta) return;
+          last = context;
+          hadTools = hasTools;
+          onContext(context);
+        };
         listener = event => {
           const detail = record((event as CustomEvent).detail);
           const globals = record(detail.globals);
-          onContext(parseToolResult(globals.toolOutput || window.openai?.toolOutput, globals.toolResponseMetadata || window.openai?.toolResponseMetadata));
+          deliver(parseToolResult(globals.toolOutput ?? window.openai?.toolOutput, globals.toolResponseMetadata ?? window.openai?.toolResponseMetadata));
         };
         window.addEventListener('openai:set_globals', listener);
-        // The injected bridge already owns this widget's lifecycle. Starting a
-        // second ui/initialize can re-resolve its cached resource in the host.
+        deliver(initial);
         return;
       }
       if (window.parent === window) return;
       app = new McpApp({ name: 'Project Task Map', version: '0.1.0' }, {}, { autoResize: false });
       const connectingApp = app;
-      app.ontoolresult = result => onContext(parseToolResult(result));
-      await app.connect(undefined, { timeout: 6000 });
+      app.ontoolresult = result => { if (!closed) onContext(parseToolResult(result)); };
+      try { await connectingApp.connect(undefined, { timeout: 6000 }); }
+      catch (failure) {
+        if (app === connectingApp) app = null;
+        await connectingApp.close().catch(() => {});
+        throw failure;
+      }
       if (closed) { await connectingApp.close(); return; }
       standardConnected = true;
       const root = document.getElementById('root');
@@ -83,6 +106,7 @@ export function createHostAdapter(): HostAdapter {
       closed = true;
       stopResize?.();
       if (listener) window.removeEventListener('openai:set_globals', listener);
+      listener = null;
       if (app) void app.close();
       app = null; standardConnected = false;
     },

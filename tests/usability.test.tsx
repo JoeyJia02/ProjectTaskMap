@@ -47,9 +47,10 @@ it('retains a quick idea on failure and clears it only after successful save', a
   expect(save.mock.calls[0][0][0].node.status).toBe('parking');
 });
 
-it('shows sequential before/after values without mutating the saved state', () => {
+it('shows only net differences without mutating the saved state or the proposal', () => {
   const state = structuredClone(demoState); const old = state.goal;
-  const rows = describeChanges(state, [{ type: 'UPDATE_GOAL', goal: '第一版' }, { type: 'UPDATE_GOAL', goal: '第二版' }]);
-  expect(rows[0].before).toBe(old); expect(rows[1].before).toBe('第一版'); expect(rows[1].after).toBe('第二版');
+  const operations = [{ type: 'UPDATE_GOAL', goal: '第一版' }, { type: 'UPDATE_GOAL', goal: '第二版' }];
+  expect(describeChanges(state, operations)).toEqual([{ label: '项目目标', before: old, after: '第二版' }]);
+  expect(operations.map(op => op.goal)).toEqual(['第一版', '第二版']);
   expect(state.goal).toBe(old);
 });

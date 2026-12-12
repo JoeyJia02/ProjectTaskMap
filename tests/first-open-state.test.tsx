@@ -18,7 +18,7 @@ function bridge() {
 let fetchMock: ReturnType<typeof vi.fn>;
 beforeEach(() => {
   sessionStorage.clear(); localStorage.clear(); window.history.replaceState({}, '', '/');
-  fetchMock = vi.fn(async (url: string) => response(url.endsWith('/conflicts') ? { conflicts: [] } : url.endsWith('/history') ? { history: [] } : { state: map() }));
+  fetchMock = vi.fn(async (url: string) => response(new URL(url).pathname.endsWith('/conflicts') ? { conflicts: [] } : new URL(url).pathname.endsWith('/history') ? { history: [] } : { state: map() }));
   vi.stubGlobal('fetch', fetchMock);
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
@@ -52,7 +52,7 @@ describe('first opening and project connection isolation', () => {
 
   it.each([0, 1])('explains a server-confirmed empty v%s and requests evidence-based sync without writing a fabricated map', async version => {
     const user = userEvent.setup(), b = bridge(); b.host.sendRefresh = vi.fn(async () => true);
-    fetchMock.mockImplementation(async (url: string) => response(url.endsWith('/conflicts') ? { conflicts: [] } : url.endsWith('/history') ? { history: [] } : { state: empty('project-a', version) }));
+    fetchMock.mockImplementation(async (url: string) => response(new URL(url).pathname.endsWith('/conflicts') ? { conflicts: [] } : new URL(url).pathname.endsWith('/history') ? { history: [] } : { state: empty('project-a', version) }));
     render(<App host={b.host} />); await b.emit({ state: empty('project-a', version), projectToken: 'synthetic-a', apiBaseUrl: 'https://a.example' });
     await screen.findByText('已连接'); expect(screen.getByText('当前地图尚未保存任务')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: '整理当前可见进度' }));
@@ -80,7 +80,7 @@ describe('first opening and project connection isolation', () => {
     const metadata = [{ projectToken: 'synthetic-b' }, { apiBaseUrl: 'https://b.example' }];
     if (order === 'base-first') metadata.reverse();
     await b.emit(metadata[0]); expect(fetchMock).not.toHaveBeenCalled();
-    fetchMock.mockImplementation(async (url: string) => response(url.endsWith('/conflicts') ? { conflicts: [] } : url.endsWith('/history') ? { history: [] } : { state: map('project-b', 3) }));
+    fetchMock.mockImplementation(async (url: string) => response(new URL(url).pathname.endsWith('/conflicts') ? { conflicts: [] } : new URL(url).pathname.endsWith('/history') ? { history: [] } : { state: map('project-b', 3) }));
     await b.emit(metadata[1]); await screen.findByText('已连接');
     expect(screen.getByText('v3')).toBeTruthy();
     expect(fetchMock.mock.calls.every(([url, init]) => String(url).startsWith('https://b.example/') && init.headers.Authorization === 'Bearer synthetic-b')).toBe(true);
@@ -145,8 +145,8 @@ describe('first opening and project connection isolation', () => {
   it.each(['resolve', 'reject'] as const)('ignores a delayed retry %s after A → B → A, including connection status and busy state', async outcome => {
     const user = userEvent.setup(), b = bridge(), old = deferred<Response>(), latest = deferred<Response>(); let reads = 0;
     fetchMock.mockImplementation(async (url: string) => {
-      if (url.endsWith('/conflicts')) return response({ conflicts: [] });
-      if (url.endsWith('/history')) return response({ history: [] });
+      if (new URL(url).pathname.endsWith('/conflicts')) return response({ conflicts: [] });
+      if (new URL(url).pathname.endsWith('/history')) return response({ history: [] });
       if (url.endsWith('/manual')) return latest.promise;
       if (url.endsWith('/project-b')) return response({ state: map('project-b', 2) });
       reads++; if (reads === 1) throw new Error('合成初次故障');
@@ -169,7 +169,7 @@ describe('first opening and project connection isolation', () => {
 
   it.each(['resolve', 'reject'] as const)('ignores a delayed mutation %s after a project switch', async outcome => {
     const user = userEvent.setup(), b = bridge(), old = deferred<Response>();
-    fetchMock.mockImplementation(async (url: string) => response(url.endsWith('/conflicts') ? { conflicts: [] } : url.endsWith('/history') ? { history: [] } : { state: map(url.includes('project-b') ? 'project-b' : 'project-a', 14) }));
+    fetchMock.mockImplementation(async (url: string) => response(new URL(url).pathname.endsWith('/conflicts') ? { conflicts: [] } : new URL(url).pathname.endsWith('/history') ? { history: [] } : { state: map(url.includes('project-b') ? 'project-b' : 'project-a', 14) }));
     render(<App initialState={map()} initialToken="synthetic-a" apiBaseUrl="https://a.example" host={b.host} />);
     await screen.findByText('已连接');
     const immediate = fetchMock.getMockImplementation()! as (url: string, init: RequestInit) => Promise<Response>;

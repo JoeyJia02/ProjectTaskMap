@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { z } from 'zod';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
-import { bindSchema, bindingSchema, deltaSchema, assessmentSchema, overviewSchema, projectStateSchema, type ProjectState } from '../domain/schema.js';
+import { bindSchema, bindingSchema, deltaSchema, conflictDeltaSchema, assessmentSchema, overviewSchema, projectStateSchema, type MutationResult, type ProjectState } from '../domain/schema.js';
 import type { ProjectStore } from '../store/index.js';
 import { renderMarkdown, renderHtml } from '../artifacts/index.js';
 import { Auth, MCP_SCOPE, type Principal } from './auth.js';
@@ -15,11 +15,16 @@ import { registerUiTools } from './ui-tools.js';
 const URI = 'ui://project-task-map/map-v3.html';
 const LEGACY_URI = 'ui://project-task-map/map.html';
 const projectInput = { projectId: z.string().min(1).max(128) };
+function describeOutcome({ outcome, conflict }: MutationResult) {
+  if (outcome === 'duplicate' && conflict?.status === 'rejected') return 'duplicate（已选择保留当前，未应用此提案）';
+  if (outcome === 'duplicate' && conflict?.status === 'approved') return 'duplicate（已批准，未再次应用）';
+  return outcome;
+}
 const outputSchema = {
   state: projectStateSchema,
   binding: bindingSchema.optional(),
   outcome: z.enum(['applied', 'no_op', 'duplicate', 'pending', 'awaiting_ui']).optional(),
-  conflict: z.object({ id: z.string(), projectId: z.string(), kind: z.string(), message: z.string(), delta: deltaSchema, createdAt: z.string(), status: z.enum(['pending', 'approved', 'rejected']), reviewedAt: z.string().optional(), reviewVersion: z.number().optional(), reviewAction: z.enum(['approve', 'reject']).optional() }).optional(),
+  conflict: z.object({ id: z.string(), projectId: z.string(), kind: z.string(), message: z.string(), delta: conflictDeltaSchema, createdAt: z.string(), status: z.enum(['pending', 'approved', 'rejected']), reviewedAt: z.string().optional(), reviewVersion: z.number().optional(), reviewAction: z.enum(['approve', 'reject']).optional() }).optional(),
   coverage: z.string().optional(),
   checkedAt: z.string().optional(),
 };
@@ -83,7 +88,7 @@ export function createMcpServer(store: ProjectStore, auth: Auth, principal: Prin
     _meta: { securitySchemes },
   }, guarded(({ delta }) => {
     const mutation = store.apply(principal.ownerId, { ...delta, source: 'ai' });
-    return result(mutation.state, `增量处理结果：${mutation.outcome}`, { outcome: mutation.outcome, conflict: mutation.conflict });
+    return result(mutation.state, `增量处理结果：${describeOutcome(mutation)}`, { outcome: mutation.outcome, conflict: mutation.conflict });
   }));
   server.registerTool('assess_project_turn', {
     title: '同步本轮项目变化', description: 'Validate a lightweight model-produced turn assessment and persist only meaningful changes. No change yields NO_OP without a project revision. The server does not read or classify hidden conversations.',
@@ -92,7 +97,7 @@ export function createMcpServer(store: ProjectStore, auth: Auth, principal: Prin
     _meta: { securitySchemes },
   }, guarded(({ assessment }) => {
     const mutation = store.assess(principal.ownerId, assessment);
-    return result(mutation.state, `本轮处理结果：${mutation.outcome}`, { outcome: mutation.outcome, conflict: mutation.conflict });
+    return result(mutation.state, `本轮处理结果：${describeOutcome(mutation)}`, { outcome: mutation.outcome, conflict: mutation.conflict });
   }));
   server.registerTool('reconcile_project', {
     title: '刷新项目地图', description: 'Reconcile a Project Overview from currently available context and evidence with the saved state. Retains omitted nodes and stable IDs; does not regenerate or enumerate project chats. Multiple active tasks are allowed; activeNodeId is the single focus, not a limit on parallel work. Omit focus to retain the existing choice. Include actual coverage and uncertainty.',
@@ -101,7 +106,7 @@ export function createMcpServer(store: ProjectStore, auth: Auth, principal: Prin
     _meta: { securitySchemes },
   }, guarded(({ overview }) => {
     const mutation = store.reconcile(principal.ownerId, overview);
-    return result(mutation.state, `核对结果：${mutation.outcome}；依据范围：${overview.coverage}`, { outcome: mutation.outcome, conflict: mutation.conflict, coverage: overview.coverage, checkedAt: mutation.checkedAt });
+    return result(mutation.state, `核对结果：${describeOutcome(mutation)}；依据范围：${overview.coverage}`, { outcome: mutation.outcome, conflict: mutation.conflict, coverage: overview.coverage, checkedAt: mutation.checkedAt });
   }));
   registerAppTool(server, 'stage_project_delta', {
     title: '通过任务地图同步增量', description: 'Send an evidence-backed delta to the active Task Map UI, which will write it over HTTPS. This is a write-intent action, not a read-only preview. No UI means no write; use reconcile later.',

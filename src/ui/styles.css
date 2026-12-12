@@ -1,6 +1,6 @@
 :root{
   font-family:"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
-  color:#252a28;
+  color:#1c3029;
   background:#f7f8f7;
   font-synthesis:none;
   font-size:14px;
@@ -9,8 +9,8 @@
   font-synthesis:none;
   --green:#287b59;
   --soft-green:#eff8f3;
-  --border:#e8ece9;
-  --muted:#818981;
+  --border:#dfe6e2;
+  --muted:#627167;
   --text:#252a28}
 
 *{
@@ -569,9 +569,7 @@ time{
 .review-item p{
   font-size:12px;
   margin:5px 0}
-.review-kind{
-  font-size:12px;
-  color:#997749}
+
 .review-actions{
   display:flex;
   align-items:flex-start;
@@ -913,10 +911,142 @@ h1{
 .notice{padding:10px 14px;margin:12px 0}.tabs{margin-bottom:12px}
 .tree-row{padding-top:10px;padding-bottom:10px}.node-summary{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .task-toolbar{display:flex;gap:8px;margin:12px 0}.task-toolbar input{flex:1;min-width:0}.task-toolbar select{width:auto;max-width:45%}
-.change-preview{max-height:320px;overflow:auto;margin:12px 0}.change-row{border-top:1px solid #dce5df;padding:10px 0;overflow-wrap:anywhere}
-.change-row>div{display:flex;gap:12px;font-size:13px}.change-row>div>span{flex-shrink:0;color:#687d75}.change-row p{margin:0;white-space:pre-wrap}.change-row>div:last-child{color:#247554}
 @media(max-width:600px){.summary-grid{grid-template-columns:1fr}.summary-card{padding:12px}.app-shell{padding:18px 16px}.tree-panel{padding:14px}.app-header h1{font-size:20px}}
 
 .quick-idea{display:flex;gap:8px;margin:12px 0}.quick-idea input{flex:1;min-width:0}.quick-idea button{flex-shrink:0}
 
 @media(max-width:600px){.app-header .brand{flex-basis:100%}.app-header h1{white-space:nowrap}.app-header .eyebrow{white-space:nowrap}}
+
+/* Shared hierarchy for the full page and the side panel. */
+.header-actions,.density-switch{display:flex;align-items:center;gap:8px}
+.app-header .brand-icon{background:#e6f4ed;color:#16704d}
+.app-header .eyebrow{color:#547368}
+.app-header .refresh{background:#226f52;color:white;border-color:#226f52}
+.app-header .refresh:hover:not(:disabled){background:#18533e}
+.project-context{gap:8px 12px;flex-wrap:wrap;margin:15px 0}
+.project-context>span:first-child{font-size:13px;color:#304f42;font-weight:600}
+.version{background:#f1f5f2;color:#53675d}
+.connection{color:#256548}
+.connection.waiting{color:#5c7065}
+.connection.waiting i{background:#8a9a93}
+.connection.stale,.connection-alert strong{color:#99491e}
+.connection-report{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin:0 0 12px;gap:6px 18px}
+.connection-report div{border-bottom:1px solid var(--border);padding:5px 0}
+.connection-report dt{color:#64756d;font-size:12px}
+.connection-report dd{margin:2px 0;font-size:13px;font-weight:550;font-variant-numeric:tabular-nums}
+.connection-alert small{display:block;font-size:12px}
+.connection-alert strong{margin-right:6px}
+.error-box,.notice,.notice .text-button,.text-button,.field-hint,.section-subtitle,.card-foot,.summary-card .focus-link,label,select{font-size:12px}
+.text-button,.field-hint,.section-subtitle,.card-foot,.notice .text-button,.node-summary,.decision-mini p,.parking-item p,.decision-full p,.empty-copy,.empty-state p,.keyboard-hint,.app-footer,.app-footer time,.tabs button,.count,.history-row span,.source-item p{color:#5a6e64}
+input::placeholder,textarea::placeholder{color:#748279}
+.quick-idea{align-items:center;margin:14px 0 16px}
+.quick-idea input,.task-toolbar input,.task-toolbar select{margin:0}
+.quick-idea input,.quick-idea button{min-height:39px}
+.density-switch{margin-left:auto;border:0;background:none;white-space:nowrap;padding:4px 0;color:#56685f;font:inherit;font-size:12px}
+.density-switch span{position:relative;width:27px;height:16px;background:#9eaca5;border-radius:20px}
+.density-switch span:after{content:"";position:absolute;top:3px;left:3px;border-radius:50%;width:10px;height:10px;background:white}
+.density-switch[aria-pressed=true]{color:#186947}
+.density-switch[aria-pressed=true] span{background:#237c56}
+.density-switch[aria-pressed=true] span:after{left:14px}
+.tabs{flex-wrap:wrap;gap:6px 24px}
+.tabs button{font-size:13px;padding:4px 0 10px}
+.tabs button[aria-current]{color:#145f44;border-bottom-width:3px}
+.tabs button[aria-current] .count{color:#166449;background:#dbf2e6}
+.summary-card{min-width:0;padding:17px 18px;display:flex;flex-direction:column}
+.summary-card h2{max-width:none;margin:0 0 8px}
+.card-label{color:#546b5e;margin-bottom:10px}
+.task-progress{height:5px;border-radius:4px;overflow:hidden;background:#e7eeea;margin: auto 0 0}
+.task-progress span{height:100%;display:block;background:#308a63;border-radius:4px}
+.card-foot{margin:6px 0 0}
+.focus-card{background:linear-gradient(115deg,#e9f6ee,#f1f9f5);border-color:#c2e3d1}
+.focus-card h2,.focus-card .card-label,.focus-card .text-button{color:#14583f}
+.focus-card .text-button{align-self:flex-start;margin-top:auto}
+.next-step{font-size:13px;margin:0 0 7px;color:#395e4e}
+.next-step>span{color:#297151;font-weight:600}
+.section-heading h2{font-size:16px}
+.task-tree>li>.tree-row .node-title{font-size:15px}
+.tree-row .manual-mark{white-space:nowrap;color:#53675c;flex:none}
+.tree-row.is-active{background:#e8f6ee;border-color:#c3e7d2}
+.tree-row.is-active .node-title{color:#11593b;font-weight:650}
+.tree-row[data-status=blocked]{background:#fff8ed;border-color:#f4e3ca}
+.tree-row[data-status=blocked] .node-title{color:#844810}
+.tree-row[data-status=done] .node-title,.tree-row[data-status=dropped] .node-title{color:#647168}
+.tree-row[data-status=dropped] .node-title{text-decoration:line-through}
+.tree-row:hover{border-color:#a8cbb9}
+.tree-row .status,.focus-card .status,.attention-item .status{background:#f1f3f2;border-radius:5px;padding:3px 7px;font-size:12px;font-weight:550;color:#53645a;flex-shrink:0}
+.app-shell .status-active{color:#126441;background-color:#d6efdf}
+.app-shell .status-blocked{color:#894309;background-color:#ffe8c4}
+.app-shell .status-done{color:#41635a;background-color:#e8f1ec}
+.app-shell .status-parking{color:#575d85;background-color:#ededfa}
+.app-shell .status-dropped{color:#6b706d}
+.tree-legend .status{background:none;color:#55645b}
+.status>span{background:#8e9a93}
+.status-active>span{background:#1c8054;box-shadow:none}
+.status-blocked>span{background:#bc671b}
+.status-done>span{background:#598276}
+.status-parking>span{background:#737ab5}
+.task-tree .disclosure{color:#697e72}
+.tree-row .node-summary{font-size:12px}
+.source-list,.app-footer,.app-footer>div{flex-wrap:wrap}
+.dependency-add select,.idea-fields,.idea-form,.history-row>div,.form-columns>*{min-width:0}
+
+/* Reduce whitespace and summaries, keeping controls and full titles reachable. */
+.compact{padding:16px 20px}
+.compact .eyebrow,.compact .section-subtitle,.compact .keyboard-hint,.compact .node-summary,.compact .tree-summary,.compact .tree-legend{display:none}
+.compact .app-header h1{font-size:17px}
+.compact .brand{gap:8px}
+.compact .brand-icon.small{width:29px;height:29px;border-radius:8px}
+.compact .brand-icon.small svg{width:19px;height:19px}
+.compact .button,.compact input,.compact select{padding:6px 9px}
+.compact .app-header .refresh{padding:7px 10px}
+.compact .quick-idea input,.compact .quick-idea button{min-height:32px}
+.compact .quick-idea,.compact .task-toolbar,.compact .task-tree,.compact .field-hint,.compact .project-context{margin:7px 0}
+.compact .tabs{margin-bottom:8px}
+.compact .tabs button{padding:3px 0 6px}
+.compact .tree-panel,.compact .small-panel,.compact .summary-card,.compact .idea-form,.compact .prompt-panel{padding:10px 12px;border-radius:9px}
+.compact .section-heading,.compact .idea-form,.compact .prompt-panel{margin-bottom:6px}
+.compact .section-heading h2{font-size:14px}
+.compact .summary-grid{margin:8px 0;gap:8px}
+.compact .summary-card h2{font-size:14px;line-height:1.45;margin-bottom:5px}
+.compact .card-label,.compact .next-step{margin:0 0 4px}
+.compact .task-tree>li{margin:0}
+.compact .tree-row{min-height:34px;gap:6px;padding:3px 6px 3px 2px}
+.compact .tree-row .node-title{font-size:13px;line-height:1.5}
+.compact .tree-row .status,.compact .focus-card .status{font-size:11px;padding:1px 5px}
+.compact .task-tree ul{margin-left:12px;padding-left:12px}
+.compact .task-tree ul>li:before{top:17px;left:-12px;width:12px}
+.compact .task-tree ul>li:last-child:after{top:18px;left:-13px}
+.compact .history-row,.compact .parking-item,.compact .decision-full,.compact .attention-item{padding:8px 0}
+.compact .bottom-grid{margin-top:9px;gap:8px}
+.compact .notice,.compact .error-box{margin:7px 0;padding:6px 10px}
+.compact .idea-extra>summary{padding:6px 0}
+@media(max-width:600px){
+  .app-shell{padding:15px 13px}
+  .app-header{gap:8px}
+  .header-actions{flex:1}
+  .header-actions button{flex:1}
+  .tabs{gap:6px 15px;justify-content:space-between}
+  .tabs button{gap:4px;font-size:12px}
+  .summary-card{padding:13px}
+  .summary-card h2{font-size:15px}
+  .app-shell.compact{padding:10px}
+  .compact .app-header .brand{flex-basis:auto}
+  .compact .app-header{gap:6px}
+  .compact .app-header h1{font-size:15px}
+  .compact .header-actions{flex:0 1 auto;gap:4px}
+  .compact .header-actions .button{padding:6px 8px;gap:3px}
+  .compact .project-context{gap:4px 8px}
+  .compact .project-context>span:first-child{max-width:45%;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+  .task-tree ul{padding-left:10px;margin-left:8px}
+  .task-tree ul>li:before{left:-10px;width:9px}
+  .task-tree ul>li:last-child:after{left:-11px}
+  .tree-row .node-title,.task-tree>li>.tree-row .node-title{font-size:13px}
+  .tree-panel{padding:12px}
+}
+@media(max-width:380px){
+  .tabs{gap:4px}
+  .tree-row .manual-mark{display:none}
+  .compact .header-actions{flex:auto}
+  .compact .app-header .brand{flex-basis:100%}
+  .app-footer>div{gap:6px}
+}

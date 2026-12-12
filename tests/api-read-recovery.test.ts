@@ -59,6 +59,41 @@ describe('bounded host read recovery', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it('probes the host again after a timeout and cooldown even when HTTPS has expired and the first RPC never settles', async () => {
+    const call = vi.fn().mockImplementationOnce(() => new Promise(() => {})).mockResolvedValue(toolState(17));
+    const { api } = client(call);
+    fetchMock.mockResolvedValue({ ok: false, status: 401, json: async () => ({}) });
+    const failed = expect(api.state('demo-project')).rejects.toThrow('连接凭据已失效');
+    await vi.advanceTimersByTimeAsync(30000);
+    await failed;
+    await vi.advanceTimersByTimeAsync(14999);
+    await expect(api.state('demo-project')).rejects.toThrow('连接凭据已失效');
+    expect(call).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    const results = await Promise.all([api.state('demo-project'), api.state('demo-project')]);
+    expect(results.map(item => item.version)).toEqual([17, 17]);
+    expect(call).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('allows a manual retry before cooldown but never lets a late answer evict a live retry', async () => {
+    const first = deferred<unknown>(), second = deferred<unknown>();
+    const call = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    const { api } = client(call, 'http://127.0.0.1:3000');
+    const failed = expect(api.state('demo-project')).rejects.toThrow('读取地图超时');
+    await vi.advanceTimersByTimeAsync(30000);
+    await failed;
+    const retry = api.state('demo-project', { retry: true });
+    first.resolve(toolState(12));
+    await vi.advanceTimersByTimeAsync(0);
+    const concurrent = api.state('demo-project', { retry: true });
+    second.resolve(toolState(18));
+    expect((await Promise.all([retry, concurrent])).map(item => item.version)).toEqual([18, 18]);
+    expect(call).toHaveBeenCalledTimes(2);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it.each(['reject', 'error-envelope', 'malformed'] as const)('does not fall back on an explicit host %s', async mode => {
     const call = vi.fn(async () => {
       if (mode === 'reject') throw new Error('Host denied');

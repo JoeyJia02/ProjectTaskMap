@@ -60,15 +60,21 @@ close(): void
 
 Bindings table with composite uniqueness; projects table `(project_id, owner_id, version, state_json)`; history table `(project_id, version, state_json, reason, created_at)`; receipts `(project_id, idempotency_key, payload_hash, result_json)`; conflicts include `(id, project_id, fingerprint, status, data_json, request_key, payload_hash)` with unique project+fingerprint. Pending request keys also retain their payload identity. `rollback_guards` records IDs/semantic identities removed by an explicit rollback so later AI replay cannot revive them under a new delta key. Foreign keys enabled; atomic `BEGIN IMMEDIATE` transactions. Snapshot at version 0 allows initial rollback. Rejected proposals leave state/version unchanged. NO_OP need not store a receipt because replay is semantically inert.
 
+For an identical proposal, the request key and payload hash locate the original conflict before version checks. Pending proposals return the same record. After approval or rejection, replay returns `duplicate` with the recorded decision and current project state. To submit a revised proposal, read the current version and use a new key.
+
+Direct deltas and turn assessments accept at most 300 operations. Reconciliation can derive more operations from an overview, so MCP responses use a separate schema for the full proposal. Parent, dependency, focus and idea references all resolve to stable task IDs.
+
 ## HTTP boundary
 
 - `GET /health` — non-sensitive readiness.
 - `POST /api/bind` — owner bearer only, create/load binding.
-- `GET /api/projects/:id` — state.
+- `POST /api/projects/:id/session` — standalone owner login with matching body `projectId`. Returns the existing state and a short-lived project token without changing a binding or revision.
+- `GET /api/projects/:id` — state. Optional `ifVersion` returns only `{ unchanged: true, projectId, version }` on a match with a previously verified snapshot.
 - `POST /api/projects/:id/deltas` — AI/reconcile source enforced; widget autonomous writes cannot claim manual authority.
 - `POST /api/projects/:id/manual` — human UI actions; server assigns manual source.
 - `POST /api/projects/:id/turns` / `reconcile` — structured assessment/overview.
-- `GET /api/projects/:id/history` / `conflicts` — scoped audit.
+- `GET /api/projects/:id/history?view=index` — version, timestamp and reason only. Omitting the query preserves the full snapshot API.
+- `GET /api/projects/:id/conflicts` — scoped audit. Use `ifRevision=initial` to obtain a revision with the records, then pass that revision to get a compact unchanged response. The revision is independent of the map version. The UI-only MCP read tool accepts the same optional conditions and always returns the compact history index.
 - `POST /api/projects/:id/reviews/:conflictId` — explicit human approve/reject with expectedVersion.
 - `POST /api/projects/:id/rollback` — explicit human targetVersion + expectedVersion.
 - `GET /api/projects/:id/artifact.md` / `artifact.html` — state projections, authenticated.

@@ -1,8 +1,9 @@
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, openSync, closeSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parsePublicRuntime } from './public-runtime-config.mjs';
+import { dailySchedule } from './daily-backup.mjs';
 
 // No credential values are read or logged here. The existing launchers load
 // their configuration internally. Never replace a Quick Tunnel automatically:
@@ -16,6 +17,10 @@ const previewFile = resolve(temp, 'chatgpt-preview.json');
 const fixedFile = resolve(root, 'data/public-runtime.json');
 const reportFile = resolve(temp, 'runtime-maintenance.json');
 const logFile = resolve(temp, 'runtime-maintenance.log');
+const scheduleBackup = dailySchedule(() => new Promise((done, fail) => {
+  execFile(process.execPath, [resolve(root, 'scripts/backup.mjs'), '--daily'],
+    { cwd: root, windowsHide: true, timeout: 600000 }, error => error ? fail(error) : done());
+}));
 
 async function inspect(base, issuer, timeoutMs = 3000) {
   try {
@@ -85,6 +90,11 @@ do {
       }
     }
   } catch { report.configuration = 'needs-review'; }
+  // Only the one-shot CLI waits. A slow or failed backup must never suspend
+  // health checks and recovery in the long-running maintenance task.
+  const backup = scheduleBackup();
+  if (!watch.length) await backup.running;
+  report.backup = backup.report;
   const status = JSON.stringify({ ...report, checkedAt: undefined });
   writeFileSync(reportFile, `${JSON.stringify(report, null, 2)}\n`);
   if (status !== lastStatus) {

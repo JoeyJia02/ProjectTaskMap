@@ -18,8 +18,8 @@ beforeEach(() => {
   sessionStorage.clear(); localStorage.clear();
   window.history.replaceState({}, '', '/');
   fetchMock = vi.fn(async (url: string) => {
-    if (url.endsWith('/conflicts')) return response({ conflicts: [] });
-    if (url.endsWith('/history')) return response({ history: [] });
+    if (new URL(url).pathname.endsWith('/conflicts')) return response({ conflicts: [] });
+    if (new URL(url).pathname.endsWith('/history')) return response({ history: [] });
     return response({ state: state() });
   });
   vi.stubGlobal('fetch', fetchMock);
@@ -32,8 +32,8 @@ describe('project UI', () => {
     fetchMock.mockImplementation(async (url: string) => {
       if (url.endsWith('/manual')) return response({ error: '需要重新核对提案' }, 409);
       if (offline) throw new TypeError('Failed to fetch');
-      if (url.endsWith('/conflicts')) return response({ conflicts: [] });
-      if (url.endsWith('/history')) return response({ history: [] });
+      if (new URL(url).pathname.endsWith('/conflicts')) return response({ conflicts: [] });
+      if (new URL(url).pathname.endsWith('/history')) return response({ history: [] });
       return response({ state: state() });
     });
     render(<App initialState={state()} initialToken="token" host={quietHost()} />);
@@ -55,8 +55,8 @@ describe('project UI', () => {
       delta: { projectId: 'demo-project', idempotencyKey: 'invalid-overview', expectedVersion: 0, timestamp: demoState.updatedAt, source: 'reconcile', confidence: 1, evidence: [], operations } };
     fetchMock.mockImplementation(async (url: string) => {
       if (url.endsWith('/reviews/invalid-focus')) { dismissed = true; return response({ state: state(), outcome: 'no_op' }); }
-      if (url.endsWith('/conflicts')) return response({ conflicts: dismissed ? [] : [conflict] });
-      if (url.endsWith('/history')) return response({ history: [] });
+      if (new URL(url).pathname.endsWith('/conflicts')) return response({ conflicts: dismissed ? [] : [conflict] });
+      if (new URL(url).pathname.endsWith('/history')) return response({ history: [] });
       return response({ state: state() });
     });
     render(<App initialState={state()} initialToken="token" host={quietHost()} />);
@@ -70,7 +70,7 @@ describe('project UI', () => {
   });
   it('captures a linked idea with a single manual delta and no model refresh', async () => {
     const user = userEvent.setup(); const host = quietHost();
-    fetchMock.mockImplementation(async (url: string) => response(url.endsWith('/manual') ? { state: state(), outcome: 'applied' } : url.endsWith('/conflicts') ? { conflicts: [] } : { history: [] }));
+    fetchMock.mockImplementation(async (url: string) => response(url.endsWith('/manual') ? { state: state(), outcome: 'applied' } : new URL(url).pathname.endsWith('/conflicts') ? { conflicts: [] } : { history: [] }));
     render(<App initialState={state()} initialToken="token" host={host} />);
     await user.click(screen.getByRole('button', { name: '＋ 记想法' }));
     await user.type(screen.getByLabelText('一句话想法'), '增加提醒');
@@ -89,7 +89,7 @@ describe('project UI', () => {
 
   it('preserves the idea draft on failed save', async () => {
     const user = userEvent.setup();
-    fetchMock.mockImplementation(async (url: string) => url.endsWith('/manual') ? response({ error: '保存失败' }, 500) : response(url.endsWith('/conflicts') ? { conflicts: [] } : { history: [] }));
+    fetchMock.mockImplementation(async (url: string) => url.endsWith('/manual') ? response({ error: '保存失败' }, 500) : response(new URL(url).pathname.endsWith('/conflicts') ? { conflicts: [] } : { history: [] }));
     render(<App initialState={state()} initialToken="token" host={quietHost()} />);
     await user.click(screen.getByRole('button', { name: '＋ 记想法' }));
     await user.type(screen.getByLabelText('一句话想法'), '保留草稿');
@@ -99,7 +99,7 @@ describe('project UI', () => {
   });
   it('starts without fabricated tasks and restores the entered binding key without storing a secret', async () => {
     const user = userEvent.setup();
-    fetchMock.mockImplementation(async (url: string) => url.endsWith('/bind') ? response({ state: state(), binding: { bindingKey: 'same-project-key' }, projectToken: 'scoped-token' }) : url.endsWith('/conflicts') ? response({ conflicts: [] }) : response({ history: [] }));
+    fetchMock.mockImplementation(async (url: string) => url.endsWith('/bind') ? response({ state: state(), binding: { bindingKey: 'same-project-key' }, projectToken: 'scoped-token' }) : new URL(url).pathname.endsWith('/conflicts') ? response({ conflicts: [] }) : response({ history: [] }));
     render(<App host={quietHost()} />);
     expect(screen.queryByRole('tree')).toBeNull();
     expect(screen.queryByText('核心能力开发')).toBeNull();
@@ -143,7 +143,7 @@ describe('project UI', () => {
     const user = userEvent.setup(); const initial = state();
     fetchMock.mockImplementation(async (url: string, init: RequestInit) => {
       if (url.endsWith('/manual')) { const delta = JSON.parse(String(init.body)); const next = state(); next.version += 1; next.nodes.find(node => node.id === 'ui')!.title = delta.operations[0].changes.title; return response({ state: next, outcome: 'applied' }); }
-      return response(url.endsWith('/conflicts') ? { conflicts: [] } : { history: [] });
+      return response(new URL(url).pathname.endsWith('/conflicts') ? { conflicts: [] } : { history: [] });
     });
     render(<App initialState={initial} initialToken="scoped-secret" host={quietHost()} />);
     await user.click(screen.getByRole('treeitem', { name: '项目地图界面，进行中' }));
@@ -154,13 +154,13 @@ describe('project UI', () => {
     const request = fetchMock.mock.calls.find(call => String(call[0]).endsWith('/manual'))!;
     const delta = JSON.parse(request[1].body);
     expect(delta.expectedVersion).toBe(12); expect(delta.source).toBe('manual'); expect(delta.evidence[0].kind).toBe('manual');
-    expect(delta.operations[0]).toEqual({ type: 'UPDATE_NODE', nodeId: 'ui', changes: { title: '完成可访问任务树', summary: initial.nodes.find(node => node.id === 'ui')!.summary, metadata: { nextStep: '完成节点详情交互，并验证状态同步。' } } });
+    expect(delta.operations).toEqual([{ type: 'UPDATE_NODE', nodeId: 'ui', changes: { title: '完成可访问任务树' } }]);
     expect(request[1].headers.Authorization).toBe('Bearer scoped-secret');
   });
 
   it('preserves unsaved add-task input and existing map when saving fails', async () => {
     const user = userEvent.setup();
-    fetchMock.mockImplementation(async (url: string) => url.endsWith('/manual') ? response({ error: '服务暂时不可用' }, 503) : response(url.endsWith('/conflicts') ? { conflicts: [] } : { history: [] }));
+    fetchMock.mockImplementation(async (url: string) => url.endsWith('/manual') ? response({ error: '服务暂时不可用' }, 503) : response(new URL(url).pathname.endsWith('/conflicts') ? { conflicts: [] } : { history: [] }));
     render(<App initialState={state()} initialToken="token" host={quietHost()} />);
     await user.click(screen.getByRole('button', { name: /添加任务/ }));
     await user.type(screen.getByLabelText('任务名称'), '不应丢失的输入');
@@ -172,7 +172,7 @@ describe('project UI', () => {
 
   it('keeps pending edits in the dialog and shows the reason where the user is editing', async () => {
     const user = userEvent.setup();
-    fetchMock.mockImplementation(async (url: string) => url.endsWith('/manual') ? response({ state: state(), outcome: 'pending', conflict: { message: '版本已更新，需要重新核对。' } }) : response(url.endsWith('/conflicts') ? { conflicts: [] } : { history: [] }));
+    fetchMock.mockImplementation(async (url: string) => url.endsWith('/manual') ? response({ state: state(), outcome: 'pending', conflict: { message: '版本已更新，需要重新核对。' } }) : response(new URL(url).pathname.endsWith('/conflicts') ? { conflicts: [] } : { history: [] }));
     render(<App initialState={state()} initialToken="token" host={quietHost()} />);
     await user.click(screen.getByRole('treeitem', { name: '项目地图界面，进行中' }));
     const dialog = screen.getByRole('dialog');
@@ -190,8 +190,8 @@ describe('project UI', () => {
       let resolveOld: (value: Response) => void = () => {};
       const host = quietHost(); host.connect = vi.fn(async callback => { deliver = callback; });
       fetchMock.mockImplementation(async (url: string) => {
-        if (url.endsWith('/demo-project')) return new Promise<Response>(resolve => { resolveOld = resolve; });
-        return response(url.endsWith('/conflicts') ? { conflicts: [] } : { history: [] });
+        if (new URL(url).pathname.endsWith('/demo-project')) return new Promise<Response>(resolve => { resolveOld = resolve; });
+        return response(new URL(url).pathname.endsWith('/conflicts') ? { conflicts: [] } : { history: [] });
       });
       render(<App initialState={state()} initialToken="token-a" host={host} />);
       await act(async () => { vi.advanceTimersByTime(15000); });
@@ -210,7 +210,7 @@ describe('project UI', () => {
     let reviewed = false;
     fetchMock.mockImplementation(async (url: string) => {
       if (url.endsWith('/reviews/conflict-1')) { reviewed = true; return response({ state: state(), outcome: 'applied' }); }
-      return response(url.endsWith('/conflicts') ? { conflicts: reviewed ? [] : [conflict] } : url.endsWith('/history') ? { history: [] } : { state: state() });
+      return response(new URL(url).pathname.endsWith('/conflicts') ? { conflicts: reviewed ? [] : [conflict] } : new URL(url).pathname.endsWith('/history') ? { history: [] } : { state: state() });
     });
     render(<App initialState={state()} initialToken="token" host={quietHost()} />);
     await screen.findByText(conflict.message);
@@ -244,7 +244,7 @@ describe('project UI', () => {
     let deliver: (context: HostContext) => void = () => {};
     const host = quietHost(); host.connect = vi.fn(async callback => { deliver = callback; });
     const delta: Delta = { projectId: 'demo-project', idempotencyKey: 'host-change', expectedVersion: 12, timestamp: demoState.updatedAt, source: 'ai', confidence: 1, evidence: [], operations: [{ type: 'NO_OP' }] };
-    fetchMock.mockImplementation(async (url: string) => response(url.endsWith('/deltas') ? { state: state(), outcome: 'no_op' } : url.endsWith('/conflicts') ? { conflicts: [] } : { history: [] }));
+    fetchMock.mockImplementation(async (url: string) => response(url.endsWith('/deltas') ? { state: state(), outcome: 'no_op' } : new URL(url).pathname.endsWith('/conflicts') ? { conflicts: [] } : { history: [] }));
     render(<App host={host} />);
     await act(async () => { deliver({ state: state(), projectToken: 'meta-token', pendingDelta: delta }); });
     await screen.findByRole('tree');
@@ -256,7 +256,7 @@ describe('project UI', () => {
 
   it('requires explicit rollback confirmation and sends target/current versions', async () => {
     const user = userEvent.setup();
-    fetchMock.mockImplementation(async (url: string) => response(url.endsWith('/rollback') ? { state: { ...state(), version: 13 }, outcome: 'applied' } : url.endsWith('/history') ? { history: [{ version: 0, reason: '初始化', createdAt: demoState.createdAt }, { version: 12, reason: '当前编辑', createdAt: demoState.updatedAt }] } : url.endsWith('/conflicts') ? { conflicts: [] } : { state: state() }));
+    fetchMock.mockImplementation(async (url: string) => response(url.endsWith('/rollback') ? { state: { ...state(), version: 13 }, outcome: 'applied' } : new URL(url).pathname.endsWith('/history') ? { history: [{ version: 0, reason: '初始化', createdAt: demoState.createdAt }, { version: 12, reason: '当前编辑', createdAt: demoState.updatedAt }] } : new URL(url).pathname.endsWith('/conflicts') ? { conflicts: [] } : { state: state() }));
     render(<App initialState={state()} initialToken="token" host={quietHost()} />);
     await user.click(screen.getByRole('button', { name: '版本记录' }));
     await user.click(await screen.findByRole('button', { name: '恢复此版本' }));

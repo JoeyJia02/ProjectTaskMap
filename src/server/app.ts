@@ -10,6 +10,9 @@ import type { Config } from './config.js';
 import { createMcpServer } from './mcp.js';
 import { OAuthStore } from './oauth-store.js';
 
+const optionalVersion = z.string().regex(/^(?:0|[1-9]\d{0,15})$/).transform(Number).pipe(z.int().nonnegative()).optional();
+const optionalRevision = z.string().min(1).max(128).optional();
+
 export function createApp(config: Config, store = new ProjectStore(config.dbPath)) {
   const app = express();
   const oauth = new OAuthStore(config);
@@ -53,18 +56,30 @@ export function createApp(config: Config, store = new ProjectStore(config.dbPath
   app.use('/api/projects/:id', (req, res, next) => {
     const p = res.locals.principal as Principal;
     if (p.projectId && p.projectId !== req.params.id) { res.status(403).json({ error: 'Project scope mismatch.' }); return; }
-    try { store.get(p.ownerId, String(req.params.id)); next(); } catch (e) { next(e); }
+    try { store.version(p.ownerId, String(req.params.id)); next(); } catch (e) { next(e); }
   });
   const owner = (res: Response) => (res.locals.principal as Principal).ownerId;
   const pathId = (req: Request) => String(req.params.id);
   const sameProject = (req: Request) => { if (req.body?.projectId !== pathId(req)) throw Object.assign(new Error('Route and body projectId must match.'), { status: 400 }); };
-  app.get('/api/projects/:id', (req, res) => res.json({ state: store.get(owner(res), pathId(req)) }));
+  // Standalone recovery exchanges the owner credential for a short-lived
+  // project token without creating a binding or renaming an existing project.
+  app.post('/api/projects/:id/session', (req, res) => {
+    const principal = res.locals.principal as Principal;
+    if (principal.kind !== 'owner') { res.status(403).json({ error: 'Owner authentication required.' }); return; }
+    sameProject(req);
+    const state = store.get(principal.ownerId, pathId(req));
+    res.json({ state, projectToken: auth.issue('project', state.projectId), apiBaseUrl: config.publicUrl });
+  });
+  app.get('/api/projects/:id', (req, res) => res.json(store.stateView(owner(res), pathId(req), optionalVersion.parse(req.query.ifVersion))));
   app.post('/api/projects/:id/deltas', (req, res) => { sameProject(req); res.json(store.apply(owner(res), deltaSchema.parse({ ...req.body, source: 'ai' }))); });
   app.post('/api/projects/:id/manual', (req, res) => { sameProject(req); res.json(store.apply(owner(res), deltaSchema.parse({ ...req.body, source: 'manual', confidence: 1 }))); });
   app.post('/api/projects/:id/turns', (req, res) => { sameProject(req); res.json(store.assess(owner(res), assessmentSchema.parse(req.body))); });
   app.post('/api/projects/:id/reconcile', (req, res) => { sameProject(req); res.json(store.reconcile(owner(res), overviewSchema.parse(req.body))); });
-  app.get('/api/projects/:id/history', (req, res) => res.json({ history: store.history(owner(res), pathId(req)) }));
-  app.get('/api/projects/:id/conflicts', (req, res) => res.json({ conflicts: store.conflicts(owner(res), pathId(req)) }));
+  app.get('/api/projects/:id/history', (req, res) => {
+    const view = z.literal('index').optional().parse(req.query.view);
+    res.json({ history: view === 'index' ? store.historyIndex(owner(res), pathId(req)) : store.history(owner(res), pathId(req)) });
+  });
+  app.get('/api/projects/:id/conflicts', (req, res) => res.json(store.conflictView(owner(res), pathId(req), optionalRevision.parse(req.query.ifRevision))));
   app.post('/api/projects/:id/reviews/:conflictId', (req, res) => {
     const b = z.object({ action: z.enum(['approve', 'reject']), expectedVersion: z.number().int().nonnegative() }).strict().parse(req.body);
     res.json(store.review(owner(res), pathId(req), String(req.params.conflictId), b.action, b.expectedVersion));

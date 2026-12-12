@@ -1,0 +1,51 @@
+.review-section .section-heading,
+.review-section .review-meta,
+.review-section .review-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.review-section .review-item {
+  flex-direction: column;
+  gap: 8px;
+}
+.review-section .review-actions { justify-content: flex-end; }
+.review-section .review-meta { color: #79532b; font-size: 12px; }
+.review-section .review-meta time { margin-left: auto; color: #746c60; }
+.review-section .review-explanation { color: #81552a; }
+.review-section .review-body details { color: #655d51; }
+.review-section .review-body summary { cursor: pointer; }
+.review-section .review-quote { display: block; white-space: pre-wrap; }
+.review-diff {
+  overflow: auto;
+  max-height: 320px;
+  margin: 10px 0;
+  padding: 0 12px;
+  background: white;
+  border: 1px solid #e7e7de;
+  border-radius: 8px;
+}
+.review-field {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 16px;
+  padding: 10px 0;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.review-field + .review-field { border-top: 1px solid #e7ece8; }
+.review-field strong { grid-column: 1 / -1; }
+.review-field > div { display: flex; gap: 10px; color: #575f5b; }
+.review-field > div:last-child { color: #226847; }
+.review-field > div > span { flex-shrink: 0; font-size: 12px; font-weight: 550; }
+.review-field > div > p { margin: 0; font-size: inherit; line-height: 1.5; white-space: pre-wrap; }
+.app-shell.compact .review-section { padding: 10px 12px; margin-bottom: 10px; }
+.app-shell.compact .review-section .section-heading { margin-bottom: 6px; }
+.app-shell.compact .review-item { padding-top: 8px; margin-top: 8px; gap: 4px; }
+.app-shell.compact .review-diff { max-height: 240px; margin: 6px 0; padding: 0 8px; }
+.app-shell.compact .review-field { padding: 6px 0; gap: 2px 10px; font-size: 12px; }
+@media (max-width: 580px) {
+  .review-section .review-field { grid-template-columns: minmax(0, 1fr); }
+  .review-section .review-actions { gap: 6px; }
+}

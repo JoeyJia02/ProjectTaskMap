@@ -15,22 +15,25 @@ export function registerUiTools(server: McpServer, store: ProjectStore, auth: Au
     // its own signed project scope, including when reopening yesterday's card.
     const capability = auth.verifyUiCapability(token, principal);
     if (capability.kind !== 'project' || capability.projectId !== projectId || capability.ownerId !== principal.ownerId || capability.familyId !== principal.familyId) throw new Error('Project scope mismatch. Reopen this map.');
-    store.get(principal.ownerId, projectId);
+    store.version(principal.ownerId, projectId);
   }
   const meta = { ui: { visibility: ['app'] as ('app')[] }, 'openai/widgetAccessible': true, securitySchemes: [{ type: 'oauth2', scopes: MCP_SCOPE.split(' ') }] };
   const ok = (data: unknown) => ({ content: [{ type: 'text' as const, text: '项目界面请求已完成。' }], structuredContent: { data } });
   const failed = (e: unknown) => ({ isError: true, content: [{ type: 'text' as const, text: e instanceof Error ? e.message : 'Project UI request failed.' }] });
   registerAppTool(server, 'read_project_view', {
     title: '读取当前地图界面', description: 'App-only authenticated reads for the currently displayed project. Does not open another UI.',
-    inputSchema: { ...scope, view: z.enum(['state', 'history', 'conflicts', 'md', 'html']) }, outputSchema: { data: z.unknown() },
+    inputSchema: { ...scope, view: z.enum(['state', 'history', 'conflicts', 'md', 'html']),
+      ifVersion: z.int().nonnegative().optional(), ifRevision: z.string().min(1).max(128).optional() },
+    outputSchema: { data: z.unknown() },
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false }, _meta: meta,
-  }, async ({ projectId, projectToken, view }) => {
+  }, async ({ projectId, projectToken, view, ifVersion, ifRevision }) => {
     try {
       authorize(projectId, projectToken);
-      if (view === 'history') return ok({ history: store.history(principal.ownerId, projectId) });
-      if (view === 'conflicts') return ok({ conflicts: store.conflicts(principal.ownerId, projectId) });
+      if (view === 'history') return ok({ history: store.historyIndex(principal.ownerId, projectId) });
+      if (view === 'conflicts') return ok(store.conflictView(principal.ownerId, projectId, ifRevision));
+      if (view === 'state') return ok(store.stateView(principal.ownerId, projectId, ifVersion));
       const state = store.get(principal.ownerId, projectId);
-      return ok(view === 'state' ? { state } : view === 'md' ? renderMarkdown(state) : renderHtml(state));
+      return ok(view === 'md' ? renderMarkdown(state) : renderHtml(state));
     } catch (e) { return failed(e); }
   });
   const change = z.discriminatedUnion('action', [

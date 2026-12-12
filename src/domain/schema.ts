@@ -20,14 +20,14 @@ export const nodeInputSchema = z.object({
   id: idSchema, title: shortText, summary: text.optional(), parentId: idSchema.nullable().optional(),
   status: statusSchema.optional(), dependencies: z.array(idSchema).max(100).optional(), metadata: metadataSchema.optional(),
 }).strict();
-export const operationSchema = z.discriminatedUnion('type', [
+const operationsWithReason = (blockReason: z.ZodString) => z.discriminatedUnion('type', [
   z.object({ type: z.literal('NO_OP'), reason: text.optional() }).strict(),
   z.object({ type: z.literal('ADD_NODE'), node: nodeInputSchema }).strict(),
   z.object({ type: z.literal('UPDATE_NODE'), nodeId: idSchema, changes: z.object({
     title: shortText.optional(), summary: text.optional(), metadata: metadataSchema.optional(), manualOverride: z.boolean().optional(),
   }).strict() }).strict(),
   z.object({ type: z.literal('COMPLETE_NODE'), nodeId: idSchema }).strict(),
-  z.object({ type: z.literal('BLOCK_NODE'), nodeId: idSchema, reason: shortText }).strict(),
+  z.object({ type: z.literal('BLOCK_NODE'), nodeId: idSchema, reason: blockReason }).strict(),
   z.object({ type: z.literal('UNBLOCK_NODE'), nodeId: idSchema }).strict(),
   z.object({ type: z.literal('MOVE_NODE'), nodeId: idSchema, parentId: idSchema.nullable() }).strict(),
   z.object({ type: z.literal('PARK_NODE'), nodeId: idSchema, reason: shortText }).strict(),
@@ -39,6 +39,7 @@ export const operationSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('ADD_DEPENDENCY'), nodeId: idSchema, dependencyId: idSchema }).strict(),
   z.object({ type: z.literal('REMOVE_DEPENDENCY'), nodeId: idSchema, dependencyId: idSchema }).strict(),
 ]);
+export const operationSchema = operationsWithReason(shortText);
 const commonRequest = {
   projectId: idSchema, expectedVersion: z.number().int().nonnegative(), timestamp: timestampSchema,
   confidence: z.number().min(0).max(1), evidence: evidenceSchema,
@@ -46,6 +47,12 @@ const commonRequest = {
 export const deltaSchema = z.object({ ...commonRequest, idempotencyKey: idSchema,
   source: z.enum(['ai', 'manual', 'reconcile']), operations: z.array(operationSchema).max(300),
 }).strict();
+// Output only. One observation can yield many edits, and the server prefixes
+// request keys and derives block reasons from the supplied metadata.
+export const conflictDeltaSchema = deltaSchema.extend({
+  idempotencyKey: z.string().min(1).max(200 + 'reconcile:'.length),
+  operations: z.array(operationsWithReason(z.string())),
+});
 export const assessmentSchema = z.object({ ...commonRequest, turnId: idSchema,
   meaningful: z.boolean(), operations: z.array(operationSchema).max(300),
 }).strict().refine(value => value.meaningful || value.operations.every(op => op.type === 'NO_OP'), {
